@@ -1,0 +1,119 @@
+@import "tailwindcss";
+
+@theme {
+  /* 다크 모드 기본 */
+  --color-bg-primary: #0b0f1a;
+  --color-bg-surface: #131825;
+  --color-bg-elevated: #1a2035;
+  --color-bg-overlay: #222840;
+
+  --color-accent-gold: #d4a647;
+  --color-accent-gold-light: #e8c068;
+  --color-accent-blue: #5b9cf6;
+  --color-accent-green: #2dd4a0;
+  --color-accent-red: #f06060;
+
+  --color-text-primary: #edeef2;
+  --color-text-secondary: #99a0b8;
+  --color-text-muted: #4e5670;
+
+  --color-border: #1c2236;
+  --color-border-light: #252d44;
+}
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+body {
+  font-family: 'Noto Sans KR', -apple-system, BlinkMacSystemFont, sans-serif;
+  background-color: var(--color-bg-primary);
+  color: var(--color-text-primary);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  overflow-x: hidden;
+}
+
+/* 라이트 모드 */
+[data-theme="light"] {
+  --color-bg-primary: #f5f6fa;
+  --color-bg-surface: #ffffff;
+  --color-bg-elevated: #eef0f5;
+  --color-bg-overlay: #e2e5ed;
+
+  --color-accent-gold: #c89b3c;
+  --color-accent-gold-light: #d4a647;
+  --color-accent-blue: #3b7ddd;
+  --color-accent-green: #1aab80;
+  --color-accent-red: #d94444;
+
+  --color-text-primary: #111827;
+  --color-text-secondary: #6b7280;
+  --color-text-muted: #9ca3af;
+
+  --color-border: #e5e7eb;
+  --color-border-light: #d1d5db;
+}
+
+::-webkit-scrollbar {
+  display: none;
+}
+
+.safe-area-top {
+  padding-top: env(safe-area-inset-top);
+}
+
+.safe-area-bottom {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+input, textarea, select {
+  font-family: inherit;
+  color: inherit;
+}
+
+.header-spacer {
+  padding-top: max(env(safe-area-inset-top, 0px), 48px);
+}
+
+.card-glow {
+  box-shadow: 0 2px 16px rgba(0, 0, 0, 0.2);
+}
+
+[data-theme="light"] .card-glow {
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.06);
+}
+
+/* 상태 배지 */
+.badge-complete {
+  background: rgba(45, 212, 160, 0.15);
+  color: #2dd4a0;
+}
+
+.badge-processing {
+  background: rgba(212, 166, 71, 0.15);
+  color: #d4a647;
+}
+
+.badge-failed {
+  background: rgba(240, 96, 96, 0.15);
+  color: #f06060;
+}
+
+[data-theme="light"] .badge-complete {
+  background: rgba(26, 171, 128, 0.1);
+  color: #1aab80;
+}
+
+[data-theme="light"] .badge-processing {
+  background: rgba(200, 155, 60, 0.1);
+  color: #c89b3c;
+}
+
+[data-theme="light"] .badge-failed {
+  background: rgba(217, 68, 68, 0.1);
+  color: #d94444;
+}

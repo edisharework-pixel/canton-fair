@@ -1,0 +1,134 @@
+/* ========================================
+   Editology Brand CSS Variables Reference
+   각 브랜드별 CSS 변수 세트. 
+   프로젝트에서 :root에 해당 브랜드 변수를 복사하여 사용.
+   ======================================== */
+
+/* --- WayA (웰니스/마사지) --- */
+:root[data-brand="waya"] {
+  --brand-primary: #2D5A3D;
+  --brand-primary-light: #3E7A52;
+  --brand-accent: #C8956C;
+  --brand-accent-light: #DDB08A;
+  --brand-bg: #F8F5F0;
+  --brand-surface: #FFFFFF;
+  --brand-text: #1A1A1A;
+  --brand-text-muted: #6B7280;
+  --brand-border: #E5DED4;
+  --brand-gradient: linear-gradient(135deg, #2D5A3D 0%, #3E7A52 100%);
+  --brand-font-display: 'Playfair Display', 'Noto Serif KR', serif;
+  --brand-font-body: 'Pretendard', 'Noto Sans KR', sans-serif;
+  --brand-radius: 12px;
+  --brand-shadow: 0 4px 24px rgba(45, 90, 61, 0.08);
+}
+
+/* --- DICUBE (스마트 소형가전) --- */
+:root[data-brand="dicube"] {
+  --brand-primary: #1A1A2E;
+  --brand-primary-light: #16213E;
+  --brand-accent: #E94560;
+  --brand-accent-light: #FF6B81;
+  --brand-bg: #F5F5F7;
+  --brand-surface: #FFFFFF;
+  --brand-text: #1A1A2E;
+  --brand-text-muted: #6B7280;
+  --brand-border: #E5E7EB;
+  --brand-gradient: linear-gradient(135deg, #1A1A2E 0%, #E94560 100%);
+  --brand-font-display: 'Outfit', 'Pretendard', sans-serif;
+  --brand-font-body: 'Pretendard', 'Noto Sans KR', sans-serif;
+  --brand-radius: 8px;
+  --brand-shadow: 0 2px 16px rgba(26, 26, 46, 0.06);
+}
+
+/* --- KULAB (친환경 주방용품) --- */
+:root[data-brand="kulab"] {
+  --brand-primary: #5C7A3B;
+  --brand-primary-light: #7A9E52;
+  --brand-accent: #D4A574;
+  --brand-accent-light: #E6C4A0;
+  --brand-bg: #FAF7F2;
+  --brand-surface: #FFFFFF;
+  --brand-text: #2D2D2D;
+  --brand-text-muted: #78716C;
+  --brand-border: #E7E0D6;
+  --brand-gradient: linear-gradient(135deg, #5C7A3B 0%, #7A9E52 100%);
+  --brand-font-display: 'Nunito', 'Noto Sans KR', sans-serif;
+  --brand-font-body: 'Pretendard', 'Noto Sans KR', sans-serif;
+  --brand-radius: 16px;
+  --brand-shadow: 0 4px 20px rgba(92, 122, 59, 0.08);
+}
+
+/* --- EGOGO (주방 가전) --- */
+:root[data-brand="egogo"] {
+  --brand-primary: #FF6B35;
+  --brand-primary-light: #FF8B5E;
+  --brand-accent: #004E89;
+  --brand-accent-light: #0066B3;
+  --brand-bg: #FFFFFF;
+  --brand-surface: #F8F9FA;
+  --brand-text: #1A1A1A;
+  --brand-text-muted: #6B7280;
+  --brand-border: #E5E7EB;
+  --brand-gradient: linear-gradient(135deg, #FF6B35 0%, #FF8B5E 100%);
+  --brand-font-display: 'Montserrat', 'Pretendard', sans-serif;
+  --brand-font-body: 'Pretendard', 'Noto Sans KR', sans-serif;
+  --brand-radius: 8px;
+  --brand-shadow: 0 4px 24px rgba(255, 107, 53, 0.12);
+}
+
+/* --- PRUX (모던 라이프스타일) --- */
+:root[data-brand="prux"] {
+  --brand-primary: #2C2C2C;
+  --brand-primary-light: #404040;
+  --brand-accent: #7C6AEF;
+  --brand-accent-light: #9B8DF2;
+  --brand-bg: #F9F9FB;
+  --brand-surface: #FFFFFF;
+  --brand-text: #1A1A1A;
+  --brand-text-muted: #9CA3AF;
+  --brand-border: #E5E7EB;
+  --brand-gradient: linear-gradient(135deg, #7C6AEF 0%, #9B8DF2 100%);
+  --brand-font-display: 'DM Sans', 'Pretendard', sans-serif;
+  --brand-font-body: 'Pretendard', 'Noto Sans KR', sans-serif;
+  --brand-radius: 10px;
+  --brand-shadow: 0 2px 20px rgba(124, 106, 239, 0.08);
+}
+
+/* --- AdMizer (SaaS) --- */
+:root[data-brand="admizer"] {
+  --brand-primary: #0F172A;
+  --brand-primary-light: #1E293B;
+  --brand-accent: #3B82F6;
+  --brand-accent-light: #60A5FA;
+  --brand-success: #10B981;
+  --brand-warning: #F59E0B;
+  --brand-danger: #EF4444;
+  --brand-bg: #F8FAFC;
+  --brand-surface: #FFFFFF;
+  --brand-text: #0F172A;
+  --brand-text-muted: #64748B;
+  --brand-border: #E2E8F0;
+  --brand-gradient: linear-gradient(135deg, #0F172A 0%, #1E293B 100%);
+  --brand-font-display: 'Pretendard', sans-serif;
+  --brand-font-body: 'Pretendard', 'Noto Sans KR', sans-serif;
+  --brand-radius: 8px;
+  --brand-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+}
+
+/* --- Sellpie (B2B) --- */
+:root[data-brand="sellpie"] {
+  --brand-primary: #1E40AF;
+  --brand-primary-light: #2563EB;
+  --brand-accent: #F97316;
+  --brand-accent-light: #FB923C;
+  --brand-bg: #FFFFFF;
+  --brand-surface: #F9FAFB;
+  --brand-text: #111827;
+  --brand-text-muted: #6B7280;
+  --brand-border: #E5E7EB;
+  --brand-gradient: linear-gradient(135deg, #1E40AF 0%, #2563EB 100%);
+  --brand-font-display: 'Pretendard', sans-serif;
+  --brand-font-body: 'Pretendard', 'Noto Sans KR', sans-serif;
+  --brand-radius: 6px;
+  --brand-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+}
