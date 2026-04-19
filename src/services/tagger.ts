@@ -1,89 +1,25 @@
-const TAG_PROMPT = `이 제품/상품 사진을 분석하여 태그를 생성하세요.
-캔톤페어(광저우 무역 박람회)에서 소싱하는 맥락입니다.
+import { callAIWithImage } from './aiCall';
+import { processProductImage } from './imageProcess';
 
-다음 기준으로 태그를 생성하세요:
-- 제품 종류 (예: 마사지건, LED조명, 텀블러)
-- 소재 (예: 스테인리스, 플라스틱, 실리콘, 우드)
-- 용도 (예: 주방용, 헬스케어, 아웃도어)
-- 특징 (예: 충전식, 접이식, 방수, 무선)
-- 타겟 시장 (예: B2C, B2B, 아마존셀러)
+const TAG_PROMPT = `이 사진의 중앙에 있는 메인 제품/상품을 집중해서 분석하세요.
+배경이나 주변 물체는 무시하고, 가장 핵심 제품만 분석합니다.
 
+캔톤페어(광저우 무역 박람회) 소싱 맥락에서, 이 제품의 가장 중요한 특성 4가지만 태그로 만드세요:
+
+1. 제품명 (예: 마사지건, LED조명, 텀블러)
+2. 주요 소재 (예: 스테인리스, ABS, 실리콘)
+3. 핵심 특징 (예: 충전식, 접이식, 방수)
+4. 용도/카테고리 (예: 주방용, 헬스케어, 아웃도어)
+
+반드시 정확히 4개만 생성하세요. 한국어로.
 JSON 배열로만 응답하세요 (다른 텍스트 없이):
-["태그1", "태그2", "태그3", ...]
+["제품명", "소재", "특징", "용도"]`;
 
-5~10개 정도의 한국어 태그를 생성하세요.`;
-
-/**
- * Claude Sonnet으로 제품 이미지를 분석하여 태그를 생성
- */
 export const generateTags = async (imageBase64: string): Promise<string[]> => {
-  const claudeKey = localStorage.getItem('cfs_claude_api_key') ?? '';
-  const envApiKey = import.meta.env.VITE_ANTHROPIC_API_KEY;
-  const apiKey = claudeKey || envApiKey;
-
-  if (!apiKey) {
-    throw new Error('Claude API 키가 설정되지 않았습니다');
-  }
-
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 30000);
-
-  try {
-    const res = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': apiKey,
-        'anthropic-version': '2023-06-01',
-        'anthropic-dangerous-direct-browser-access': 'true',
-      },
-      body: JSON.stringify({
-        model: 'claude-sonnet-4-20250514',
-        max_tokens: 512,
-        messages: [
-          {
-            role: 'user',
-            content: [
-              {
-                type: 'image',
-                source: {
-                  type: 'base64',
-                  media_type: 'image/jpeg',
-                  data: imageBase64,
-                },
-              },
-              {
-                type: 'text',
-                text: TAG_PROMPT,
-              },
-            ],
-          },
-        ],
-      }),
-      signal: controller.signal,
-    });
-
-    if (!res.ok) {
-      const errBody = await res.text();
-      throw new Error(`API ${res.status}: ${errBody.slice(0, 200)}`);
-    }
-
-    const json = await res.json();
-    const text = json.content?.[0]?.text ?? '';
-
-    // JSON 배열 파싱
-    const arrMatch = text.match(/\[[\s\S]*\]/);
-    if (!arrMatch) return [];
-
-    const tags = JSON.parse(arrMatch[0]) as string[];
-    return tags.filter((t) => typeof t === 'string' && t.length > 0);
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    if (msg.includes('abort')) {
-      throw new Error('태그 생성 시간 초과');
-    }
-    throw err;
-  } finally {
-    clearTimeout(timeout);
-  }
+  const processed = await processProductImage(imageBase64);
+  const text = await callAIWithImage(processed, TAG_PROMPT, 256);
+  const arrMatch = text.match(/\[[\s\S]*\]/);
+  if (!arrMatch) return [];
+  const tags = JSON.parse(arrMatch[0]) as string[];
+  return tags.filter((t) => typeof t === 'string' && t.length > 0).slice(0, 4);
 };

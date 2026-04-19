@@ -6,9 +6,9 @@ import PhotoGrid from '../components/capture/PhotoGrid';
 import VoiceRecorder from '../components/capture/VoiceRecorder';
 import OcrIndicator from '../components/capture/OcrIndicator';
 import RecordForm from '../components/record/RecordForm';
-import { takePhoto, buildPhotoFilename } from '../services/camera';
+import { takePhoto, buildDisplayName, buildGalleryFilename, buildCardFilename } from '../services/camera';
 import { saveFile, getPhotoPath, getVoiceClipPath, saveVoiceToPublic } from '../services/filesystem';
-import { processOCR, mergeOCRResult, getLastOCRError } from '../services/ocr';
+import { processOCR, mergeOCRResult, replaceWithOCRResult, getLastOCRError } from '../services/ocr';
 import { deletePhoto as deletePhotoFromDB, renamePhoto } from '../services/database';
 import { deleteFile, getPhotoPath as getPhotoFilePath } from '../services/filesystem';
 import { decodeQR, extractWechatId } from '../services/qrcode';
@@ -65,10 +65,20 @@ const CapturePage = () => {
 
   if (!currentRecord) {
     return (
-      <div className="min-h-screen bg-bg-primary flex items-center justify-center">
-        <div className="flex flex-col items-center gap-3">
-          <div className="w-8 h-8 border-2 border-accent-gold border-t-transparent rounded-full animate-spin" />
-          <span className="text-text-muted text-sm">불러오는 중...</span>
+      <div className="min-h-screen bg-bg-primary safe-area-bottom">
+        <div className="header-spacer" />
+        <div className="px-5 pt-4 space-y-4">
+          <div className="flex items-center justify-between">
+            <div className="skeleton h-4 w-12 rounded" />
+            <div className="skeleton h-10 w-20 rounded-xl" />
+          </div>
+          <div className="skeleton h-12 rounded-2xl" />
+          <div className="grid grid-cols-2 gap-3">
+            <div className="skeleton h-[130px] rounded-2xl" />
+            <div className="skeleton h-[130px] rounded-2xl" />
+            <div className="skeleton h-[130px] rounded-2xl" />
+            <div className="skeleton h-[130px] rounded-2xl" />
+          </div>
         </div>
       </div>
     );
@@ -81,16 +91,14 @@ const CapturePage = () => {
       await saveFile(getPhotoPath(result.photoId), result.base64);
       photoDataRef.current.set(result.photoId, result.base64);
 
-      const displayFilename = buildPhotoFilename(
-        currentRecord.products,
-        currentRecord.company,
-        result.photoId,
-      );
+      // 같은 타입의 기존 사진 수 + 1 = 순번
+      const sameTypeCount = currentRecord.photos.filter((p) => p.type === type).length + 1;
+      const displayName = buildDisplayName(type, sameTypeCount);
 
       const photo: PhotoRow = {
         id: result.photoId,
         recordId: currentRecord.id,
-        filename: displayFilename,
+        filename: displayName,
         type,
         ocrStatus: 'none',
         ocrResult: '',
@@ -99,19 +107,24 @@ const CapturePage = () => {
 
       await addPhotoToRecord(currentRecord.id, photo);
 
-      // 제품 사진이면 AI로 제품명 추출하여 파일명 자동 지정
+      // 제품 사진이면 AI로 제품명 추출 → 갤러리 파일명 + 앱 표시명 업데이트
       if (type === 'product') {
         identifyProduct(result.base64).then(async (productName) => {
           if (productName) {
-            const newFilename = `${productName}.jpg`;
-            await renamePhoto(result.photoId, newFilename);
+            // 갤러리 저장 파일명: 회사명_대표태그_순번
+            const galleryName = buildGalleryFilename(
+              currentRecord.company,
+              productName,
+              sameTypeCount,
+            );
+            await renamePhoto(result.photoId, galleryName);
             useRecordStore.setState((state) => {
               if (!state.currentRecord) return state;
               return {
                 currentRecord: {
                   ...state.currentRecord,
                   photos: state.currentRecord.photos.map((p) =>
-                    p.id === result.photoId ? { ...p, filename: newFilename } : p
+                    p.id === result.photoId ? { ...p, filename: galleryName } : p
                   ),
                 },
               };
@@ -162,7 +175,12 @@ const CapturePage = () => {
       }
 
       // Trigger OCR for sign/card
-      if (type === 'sign' || type === 'card') {
+      // 명함: 첫 번째는 merge, 두 번째부터는 replace (기존 정보를 메모에 백업)
+      const existingCardCount = currentRecord.photos.filter((p) => p.type === 'card' && p.id !== result.photoId).length;
+      const shouldOCR = type === 'sign' || type === 'card';
+      const isFirstCard = type === 'card' && existingCardCount === 0;
+
+      if (shouldOCR) {
         setOcrStatus('processing');
         setOcrError('');
         setOcrMessage('');
@@ -172,23 +190,62 @@ const CapturePage = () => {
         if (ocrResult) {
           await updatePhotoOCR(result.photoId, 'done', JSON.stringify(ocrResult));
 
-          const merged = mergeOCRResult(
-            {
-              company: currentRecord.company,
-              booth: currentRecord.booth,
-              contact: currentRecord.contact,
-              phone: currentRecord.phone,
-              email: currentRecord.email,
-              wechat: currentRecord.wechat,
-              website: currentRecord.website,
-              products: currentRecord.products,
-              address: currentRecord.address,
-            },
-            ocrResult,
-          );
+          const currentFields = {
+            company: currentRecord.company,
+            booth: currentRecord.booth,
+            contact: currentRecord.contact,
+            phone: currentRecord.phone,
+            email: currentRecord.email,
+            wechat: currentRecord.wechat,
+            website: currentRecord.website,
+            products: currentRecord.products,
+            address: currentRecord.address,
+            memo: currentRecord.memo,
+          };
+
+          // 명함이면 QR코드도 동시에 디코딩하여 위챗 ID 추출
+          if (type === 'card' && !ocrResult.wechat) {
+            try {
+              const qrData = await decodeQR(result.base64);
+              if (qrData) {
+                const wechatId = extractWechatId(qrData);
+                if (wechatId) {
+                  ocrResult.wechat = wechatId;
+                }
+              }
+            } catch {
+              // QR 디코딩 실패해도 OCR 결과는 유지
+            }
+          }
+
+          // 첫 번째 명함: 빈 필드만 채우기 / 추가 명함: 기존 정보 백업 후 덮어쓰기
+          const merged = (type === 'card' && !isFirstCard)
+            ? replaceWithOCRResult(currentFields, ocrResult)
+            : mergeOCRResult(currentFields, ocrResult);
           await updateCurrentRecord(merged);
           setOcrStatus('done');
           setOcrMessage(buildOcrSummary(ocrResult));
+
+          // 명함이면 회사정보로 파일명 업데이트
+          if (type === 'card') {
+            const cardName = buildCardFilename(
+              ocrResult.company || currentRecord.company,
+              ocrResult.name || '',
+            );
+            await renamePhoto(result.photoId, cardName);
+            useRecordStore.setState((state) => {
+              if (!state.currentRecord) return state;
+              return {
+                currentRecord: {
+                  ...state.currentRecord,
+                  photos: state.currentRecord.photos.map((p) =>
+                    p.id === result.photoId ? { ...p, filename: cardName } : p
+                  ),
+                },
+              };
+            });
+          }
+
           setTimeout(() => setActiveTab('info'), 1200);
         } else {
           await updatePhotoOCR(result.photoId, 'failed');
@@ -273,7 +330,7 @@ const CapturePage = () => {
   const tabs: { key: Tab; label: string }[] = [
     { key: 'camera', label: '촬영' },
     { key: 'voice', label: '녹음' },
-    { key: 'info', label: '정보' },
+    { key: 'info', label: '기업정보' },
   ];
 
   const tabIcons: Record<Tab, React.ReactNode> = {
@@ -292,12 +349,7 @@ const CapturePage = () => {
       </svg>
     ),
     info: (
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-        <polyline points="14 2 14 8 20 8" />
-        <line x1="16" y1="13" x2="8" y2="13" />
-        <line x1="16" y1="17" x2="8" y2="17" />
-      </svg>
+      <img src="/icons/bizinfo.png" alt="기업정보" className="w-5 h-5 object-contain" />
     ),
   };
 
@@ -320,13 +372,9 @@ const CapturePage = () => {
           </span>
           <button
             onClick={handleSave}
-            className="bg-accent-gold text-bg-primary text-sm font-bold px-5 py-2.5 rounded-xl active:opacity-80 shadow-lg shadow-accent-gold/25 transition-all flex items-center gap-1.5"
+            className="bg-accent-blue text-white text-sm font-bold px-6 py-3 rounded-xl active:opacity-80 shadow-lg shadow-accent-blue/25 transition-all flex items-center gap-2"
           >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" />
-              <polyline points="17 21 17 13 7 13 7 21" />
-              <polyline points="7 3 7 8 15 8" />
-            </svg>
+            <img src="/icons/save.png" alt="저장" className="w-8 h-8 object-contain" />
             저장
           </button>
         </div>

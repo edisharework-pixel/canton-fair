@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Canton Sourcer - 실시간 뷰어</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root { --bg: #fbf8ff; --card: #edecfe; --text: #191b27; --sub: #585d75; --muted: #847560; --accent: #7e5700; --accent-bg: #ffb300; --border: #d6c4ac; --elevated: #e1e1f3; --green: #006875; --red: #ba1a1a; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0b0f1a; --card: #131825; --text: #edeef2; --sub: #c1c5e1; --muted: #585d75; --accent: #ffb300; --accent-bg: #ffb300; --border: #1c2236; --elevated: #1a2035; --green: #00d5ed; --red: #f06060; }
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'Inter', sans-serif; background: var(--bg); color: var(--text); max-width: 900px; margin: 0 auto; padding: 20px; }
+  h1 { font-family: 'Manrope', sans-serif; font-size: 28px; color: var(--accent); }
+  .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; flex-wrap: wrap; gap: 8px; }
+  .status { display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px; border-radius: 20px; font-size: 12px; font-weight: 600; }
+  .status-online { background: rgba(0,104,117,0.1); color: var(--green); }
+  .status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); animation: pulse 2s infinite; }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.4; } }
+  .subtitle { color: var(--sub); font-size: 14px; margin-bottom: 16px; }
+  .search { width: 100%; padding: 12px 16px; border-radius: 10px; background: var(--elevated); border: 1px solid var(--border); color: var(--text); font-size: 14px; margin-bottom: 16px; outline: none; }
+  .search:focus { border-color: var(--accent); }
+  .stats { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; }
+  .stats span { background: var(--card); border: 1px solid var(--border); padding: 6px 14px; border-radius: 8px; font-size: 13px; color: var(--sub); }
+  .date-group { font-family: 'Manrope', sans-serif; font-size: 14px; font-weight: 700; border-bottom: 1px solid var(--border); padding-bottom: 8px; margin: 24px 0 12px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin-bottom: 12px; cursor: pointer; transition: box-shadow 0.2s; }
+  .card:hover { box-shadow: 0 4px 16px rgba(0,0,0,0.08); }
+  .card-top { display: flex; gap: 14px; align-items: flex-start; }
+  .card-img { width: 80px; height: 80px; border-radius: 10px; overflow: hidden; background: var(--elevated); flex-shrink: 0; }
+  .card-img img { width: 100%; height: 100%; object-fit: cover; }
+  .card-img-empty { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; font-size: 28px; opacity: 0.2; }
+  .card-body { flex: 1; min-width: 0; }
+  .card-title { font-family: 'Manrope', sans-serif; font-size: 16px; font-weight: 700; margin-bottom: 4px; }
+  .card-title.empty { color: var(--muted); font-style: italic; }
+  .card-desc { font-size: 13px; color: var(--sub); margin-bottom: 6px; }
+  .card-meta { display: flex; gap: 6px; flex-wrap: wrap; font-size: 10px; }
+  .badge { padding: 3px 8px; border-radius: 4px; font-weight: 600; }
+  .badge-cat { background: var(--elevated); color: var(--sub); text-transform: uppercase; letter-spacing: 0.5px; }
+  .badge-booth { color: var(--green); }
+  .badge-done { background: rgba(0,104,117,0.1); color: var(--green); }
+  .card-bizimg { width: 44px; height: 44px; border-radius: 8px; overflow: hidden; background: var(--elevated); border: 1px solid var(--border); flex-shrink: 0; }
+  .card-bizimg img { width: 100%; height: 100%; object-fit: cover; }
+  .card-time { font-size: 11px; color: var(--muted); margin-left: auto; }
+
+  /* 상세 */
+  .detail { display: none; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+  .detail.open { display: block; }
+  .detail-photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; margin-bottom: 14px; }
+  .detail-photo { aspect-ratio: 1; border-radius: 8px; overflow: hidden; cursor: pointer; position: relative; }
+  .detail-photo img { width: 100%; height: 100%; object-fit: cover; transition: transform 0.2s; }
+  .detail-photo:hover img { transform: scale(1.05); }
+  .detail-photo span { position: absolute; bottom: 0; left: 0; right: 0; background: rgba(0,0,0,0.6); color: white; font-size: 9px; text-align: center; padding: 3px; }
+  .field { background: var(--elevated); border-radius: 8px; padding: 10px 14px; margin-bottom: 6px; }
+  .field-label { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; font-weight: 600; }
+  .field-value { font-size: 14px; margin-top: 2px; word-break: break-all; }
+  .field-value a { color: var(--green); text-decoration: underline; }
+  .tags { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+  .tag { background: rgba(255,179,0,0.12); color: var(--accent); border: 1px solid rgba(255,179,0,0.2); font-size: 11px; font-weight: 600; padding: 4px 10px; border-radius: 6px; }
+  .refresh-bar { position: fixed; top: 0; left: 0; right: 0; height: 3px; background: var(--accent-bg); transform: scaleX(0); transform-origin: left; transition: transform 0.3s; z-index: 100; }
+  .refresh-bar.active { transform: scaleX(1); }
+
+  /* 다운로드 바 */
+  .download-bar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+  .dl-btn { display: inline-flex; align-items: center; gap: 6px; padding: 10px 18px; border-radius: 10px; border: 1px solid var(--border); background: var(--card); color: var(--text); font-size: 13px; font-weight: 600; cursor: pointer; transition: all 0.15s; }
+  .dl-btn:hover { box-shadow: 0 2px 8px rgba(0,0,0,0.1); transform: translateY(-1px); }
+  .dl-btn:active { transform: scale(0.97); }
+  .dl-btn-csv { border-color: rgba(0,104,117,0.3); }
+  .dl-btn-csv:hover { background: rgba(0,104,117,0.08); }
+  .dl-btn-json { border-color: rgba(255,179,0,0.3); }
+  .dl-btn-json:hover { background: rgba(255,179,0,0.08); }
+  .dl-btn-photos { border-color: rgba(186,26,26,0.3); }
+  .dl-btn-photos:hover { background: rgba(186,26,26,0.08); }
+  .dl-record { font-size: 11px; font-weight: 600; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--elevated); color: var(--sub); cursor: pointer; margin-top: 8px; transition: all 0.15s; }
+  .dl-record:hover { background: var(--card); color: var(--accent); }
+
+  /* 이미지 뷰어 */
+  .overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.9); z-index: 1000; align-items: center; justify-content: center; flex-direction: column; padding: 20px; }
+  .overlay.active { display: flex; }
+  .overlay img { max-width: 90%; max-height: 75vh; object-fit: contain; border-radius: 8px; }
+  .overlay p { color: white; margin-top: 12px; }
+  .overlay button { margin-top: 12px; padding: 10px 24px; border-radius: 8px; border: none; background: #444; color: white; font-weight: 600; cursor: pointer; }
+</style>
+</head>
+<body>
+<div class="refresh-bar" id="refreshBar"></div>
+
+<div class="header">
+  <h1>Canton Sourcer</h1>
+  <div class="status status-online" id="statusBadge">
+    <div class="status-dot"></div>
+    <span id="statusText">연결 중...</span>
+  </div>
+</div>
+<p class="subtitle" id="subtitle">실시간 동기화 뷰어</p>
+<div class="stats" id="stats"></div>
+<div class="download-bar">
+  <a href="/api/download/csv" class="dl-btn dl-btn-csv">📊 CSV 다운로드</a>
+  <a href="/api/download/json" class="dl-btn dl-btn-json">💾 JSON 다운로드</a>
+  <a href="/api/download/photos" class="dl-btn dl-btn-photos">📷 사진 전체 다운로드 (ZIP)</a>
+</div>
+<input type="text" class="search" placeholder="회사명, 제품, 태그, 담당자 검색..." oninput="filterCards(this.value)">
+<div id="list"></div>
+
+<div class="overlay" id="overlay" onclick="if(event.target===this)this.classList.remove('active')">
+  <img id="ovImg" src="">
+  <p id="ovName"></p>
+  <button onclick="document.getElementById('overlay').classList.remove('active')">닫기</button>
+</div>
+
+<script>
+let allRecords = [];
+
+async function fetchData() {
+  document.getElementById('refreshBar').classList.add('active');
+  try {
+    const res = await fetch('/api/records');
+    const data = await res.json();
+    allRecords = data.records || [];
+    document.getElementById('statusText').textContent = '실시간 연결됨';
+    document.getElementById('subtitle').textContent =
+      `마지막 동기화: ${data.lastSync ? new Date(data.lastSync).toLocaleString('ko-KR') : '없음'}`;
+    document.getElementById('stats').innerHTML =
+      `<span>📋 ${allRecords.length}건</span>` +
+      `<span>📷 ${allRecords.reduce((s,r)=>s+r.photos.length,0)}장</span>` +
+      `<span>🎙 ${allRecords.reduce((s,r)=>s+r.voiceClips.length,0)}개</span>`;
+    renderCards(allRecords);
+  } catch {
+    document.getElementById('statusText').textContent = '연결 끊김';
+  }
+  setTimeout(() => document.getElementById('refreshBar').classList.remove('active'), 500);
+}
+
+function renderCards(records) {
+  const grouped = {};
+  records.sort((a,b) => (b.date+b.time).localeCompare(a.date+a.time));
+  records.forEach(r => {
+    if (!grouped[r.date]) grouped[r.date] = [];
+    grouped[r.date].push(r);
+  });
+
+  let html = '';
+  for (const [date, recs] of Object.entries(grouped)) {
+    html += `<div class="date-group">${date} (${recs.length}건)</div>`;
+    recs.forEach(r => {
+      const prodPhoto = r.photos.find(p=>p.type==='product') || r.photos.find(p=>p.type==='sign') || r.photos[0];
+      const cardPhoto = r.photos.find(p=>p.type==='card');
+      const hasOcr = r.photos.some(p=>p.ocrStatus==='done');
+      const tags = (r.tags||'').split(',').filter(Boolean);
+
+      html += `<div class="card" onclick="toggleDetail('${r.id}')">
+        <div class="card-top">
+          <div class="card-img">${prodPhoto
+            ? `<img src="/photos/${prodPhoto.id}.jpg" onerror="this.parentElement.innerHTML='<div class=card-img-empty>📦</div>'">`
+            : '<div class="card-img-empty">📦</div>'}</div>
+          <div class="card-body">
+            <div class="card-title ${r.company?'':'empty'}">${esc(r.company)||'업체명 미입력'}</div>
+            ${r.products?`<div class="card-desc">${esc(r.products)}</div>`:''}
+            <div class="card-meta">
+              ${r.category?`<span class="badge badge-cat">${esc(r.category)}</span>`:''}
+              ${r.booth?`<span class="badge badge-booth">📍${esc(r.booth)}</span>`:''}
+              ${hasOcr?'<span class="badge badge-done">분석완료</span>':''}
+              <span class="card-time">${r.time||''}</span>
+            </div>
+          </div>
+          <div class="card-bizimg">${cardPhoto
+            ? `<img src="/photos/${cardPhoto.id}.jpg" onerror="this.parentElement.innerHTML='💳'">`
+            : '💳'}</div>
+        </div>
+        <div class="detail" id="d-${r.id}">
+          ${tags.length?`<div class="tags">${tags.map(t=>`<span class="tag">${esc(t.trim())}</span>`).join('')}</div>`:''}
+          ${r.photos.length?`<div class="detail-photos">${r.photos.map(p=>
+            `<div class="detail-photo" onclick="event.stopPropagation();showImg('/photos/${p.id}.jpg','${esc(p.filename||p.id)}')">
+              <img src="/photos/${p.id}.jpg" onerror="this.src='data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22/>'">
+              <span>${esc(p.filename||p.type)}</span>
+            </div>`).join('')}</div>`:''}
+          ${buildFields(r)}
+          <a href="/api/download/record/${r.id}" class="dl-record" onclick="event.stopPropagation()">📥 이 기록 다운로드 (사진+정보)</a>
+        </div>
+      </div>`;
+    });
+  }
+  document.getElementById('list').innerHTML = html;
+}
+
+function buildFields(r) {
+  const fields = [
+    {l:'회사명',v:r.company},{l:'부스번호',v:r.booth},{l:'담당자',v:r.contact},
+    {l:'전화',v:r.phone,h:'tel:'+r.phone},{l:'이메일',v:r.email,h:'mailto:'+r.email},
+    {l:'위챗',v:r.wechat},{l:'웹사이트',v:r.website,h:r.website},
+    {l:'주소',v:r.address},{l:'취급 제품',v:r.products},{l:'메모',v:r.memo},
+  ];
+  return fields.filter(f=>f.v).map(f => {
+    const val = f.h ? `<a href="${(f.h||'').startsWith('http')?f.h:'https://'+f.h}" target="_blank">${esc(f.v)}</a>` : esc(f.v);
+    return `<div class="field"><div class="field-label">${f.l}</div><div class="field-value">${val}</div></div>`;
+  }).join('');
+}
+
+function toggleDetail(id) { document.getElementById('d-'+id).classList.toggle('open'); }
+function showImg(src, name) {
+  document.getElementById('ovImg').src = src;
+  document.getElementById('ovName').textContent = name;
+  document.getElementById('overlay').classList.add('active');
+}
+function filterCards(q) {
+  const kw = q.toLowerCase().split(/\s+/).filter(Boolean);
+  document.querySelectorAll('.card').forEach(c => {
+    c.style.display = !kw.length || kw.every(k => c.textContent.toLowerCase().includes(k)) ? '' : 'none';
+  });
+}
+function esc(s) { return (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+// 초기 로드 + 10초마다 자동 갱신
+fetchData();
+setInterval(fetchData, 10000);
+</script>
+</body>
+</html>

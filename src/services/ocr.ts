@@ -1,4 +1,6 @@
 import { OCR_TIMEOUT } from '../utils/constants';
+import { fetchWithRetry } from './apiRetry';
+import { processCardImage, processSignImage } from './imageProcess';
 
 const SIGN_PROMPT = `이 전시회 부스 간판/배너 사진에서 정보를 추출하세요.
 중국어, 영어, 한국어 모두 인식하세요.
@@ -46,7 +48,8 @@ const getSettings = () => {
   const provider = localStorage.getItem('cfs_ocr_provider') ?? 'claude';
   const claudeKey = localStorage.getItem('cfs_claude_api_key') ?? '';
   const googleKey = localStorage.getItem('cfs_google_api_key') ?? '';
-  return { provider, claudeKey, googleKey };
+  const openaiKey = localStorage.getItem('cfs_openai_api_key') ?? '';
+  return { provider, claudeKey, googleKey, openaiKey };
 };
 
 const callClaudeAPI = async (
@@ -55,7 +58,7 @@ const callClaudeAPI = async (
   apiKey: string,
   signal: AbortSignal,
 ): Promise<string> => {
-  const res = await fetch('https://api.anthropic.com/v1/messages', {
+  const res = await fetchWithRetry('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -105,7 +108,7 @@ const callGoogleAPI = async (
   signal: AbortSignal,
 ): Promise<string> => {
   const prompt = type === 'sign' ? SIGN_PROMPT : CARD_PROMPT;
-  const res = await fetch(
+  const res = await fetchWithRetry(
     `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`,
     {
       method: 'POST',
@@ -138,15 +141,58 @@ const callGoogleAPI = async (
   return json.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
 };
 
+const callOpenAIAPI = async (
+  imageBase64: string,
+  type: OCRType,
+  apiKey: string,
+  signal: AbortSignal,
+): Promise<string> => {
+  const prompt = type === 'sign' ? SIGN_PROMPT : CARD_PROMPT;
+  const res = await fetchWithRetry('https://api.openai.com/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      model: 'gpt-4o',
+      max_tokens: 1024,
+      messages: [
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'image_url',
+              image_url: {
+                url: `data:image/jpeg;base64,${imageBase64}`,
+              },
+            },
+            { type: 'text', text: prompt },
+          ],
+        },
+      ],
+    }),
+    signal,
+  });
+
+  if (!res.ok) {
+    const errBody = await res.text();
+    throw new Error(`OpenAI API ${res.status}: ${errBody.slice(0, 200)}`);
+  }
+
+  const json = await res.json();
+  return json.choices?.[0]?.message?.content ?? '';
+};
+
 export const processOCR = async (
   imageBase64: string,
   type: OCRType,
 ): Promise<OCRResult | null> => {
-  const { provider, claudeKey, googleKey } = getSettings();
+  const { provider, claudeKey, googleKey, openaiKey } = getSettings();
   const envProxyUrl = import.meta.env.VITE_OCR_PROXY_URL;
   const envApiKey = import.meta.env.VITE_ANTHROPIC_API_KEY;
 
-  const activeKey = provider === 'claude' ? (claudeKey || envApiKey) : googleKey;
+  const activeKey = provider === 'claude' ? (claudeKey || envApiKey) : provider === 'google' ? googleKey : openaiKey;
 
   if (!activeKey && !envProxyUrl) {
     lastOCRError = 'API 키가 설정되지 않았습니다. 설정에서 API 키를 입력하세요.';
@@ -159,6 +205,11 @@ export const processOCR = async (
   const timeout = setTimeout(() => controller.abort(), OCR_TIMEOUT);
 
   try {
+    // 이미지 전처리: 중앙 크롭 + 대비 향상
+    const processedImage = type === 'card'
+      ? await processCardImage(imageBase64)
+      : await processSignImage(imageBase64);
+
     let responseData: string;
 
     if (envProxyUrl) {
@@ -171,9 +222,11 @@ export const processOCR = async (
       const json = await res.json();
       responseData = json.content?.[0]?.text ?? json.text ?? '';
     } else if (provider === 'google' && googleKey) {
-      responseData = await callGoogleAPI(imageBase64, type, googleKey, controller.signal);
+      responseData = await callGoogleAPI(processedImage, type, googleKey, controller.signal);
+    } else if (provider === 'openai' && openaiKey) {
+      responseData = await callOpenAIAPI(processedImage, type, openaiKey, controller.signal);
     } else {
-      responseData = await callClaudeAPI(imageBase64, type, activeKey, controller.signal);
+      responseData = await callClaudeAPI(processedImage, type, activeKey, controller.signal);
     }
 
     const jsonMatch = responseData.match(/\{[\s\S]*\}/);
@@ -198,6 +251,7 @@ export const processOCR = async (
   }
 };
 
+/** 첫 번째 명함: 빈 필드만 채우기 */
 export const mergeOCRResult = (
   current: Record<string, string>,
   ocrResult: OCRResult,
@@ -214,5 +268,56 @@ export const mergeOCRResult = (
       }
     }
   }
+  return merged;
+};
+
+/**
+ * 추가 명함 분석: 기존 정보를 메모에 백업하고 새 정보로 덮어쓰기
+ * - 기존 담당자 정보를 "이전 담당자 N" 형태로 메모에 저장
+ * - 새 OCR 결과로 필드를 덮어씀
+ */
+export const replaceWithOCRResult = (
+  current: Record<string, string>,
+  ocrResult: OCRResult,
+): Record<string, string> => {
+  const merged = { ...current };
+
+  // 기존에 정보가 있는지 확인
+  const hasExisting = current.contact || current.phone || current.email || current.wechat;
+
+  if (hasExisting) {
+    // 기존 담당자 정보를 메모에 백업
+    const prevInfo: string[] = [];
+    if (current.contact) prevInfo.push(`담당자: ${current.contact}`);
+    if (current.phone) prevInfo.push(`전화: ${current.phone}`);
+    if (current.email) prevInfo.push(`이메일: ${current.email}`);
+    if (current.wechat) prevInfo.push(`위챗: ${current.wechat}`);
+    if (current.website) prevInfo.push(`웹사이트: ${current.website}`);
+
+    if (prevInfo.length > 0) {
+      // 기존 메모에서 "이전 담당자" 번호 카운트
+      const existingMemo = current.memo || '';
+      const prevCount = (existingMemo.match(/── 이전 담당자/g) || []).length;
+      const label = `── 이전 담당자 ${prevCount + 1} ──`;
+      const backup = `${label}\n${prevInfo.join('\n')}`;
+
+      merged.memo = existingMemo
+        ? `${existingMemo}\n\n${backup}`
+        : backup;
+    }
+  }
+
+  // 새 OCR 결과로 덮어쓰기
+  for (const [key, value] of Object.entries(ocrResult)) {
+    if (!value) continue;
+    if (key === 'name') {
+      merged['contact'] = value;
+    } else if (key === 'mobile') {
+      merged['phone'] = value;
+    } else {
+      merged[key] = value;
+    }
+  }
+
   return merged;
 };

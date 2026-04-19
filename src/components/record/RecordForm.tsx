@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import CategoryPicker from './CategoryPicker';
 import StarRating from './StarRating';
 
@@ -21,16 +21,121 @@ interface RecordFormProps {
 }
 
 const inputClass =
-  'w-full bg-bg-elevated border border-border rounded-lg px-3 py-2.5 text-sm text-text-primary placeholder:text-text-muted focus:outline-none focus:border-accent-gold/50';
+  'w-full bg-bg-elevated border border-border rounded-lg px-3 py-2.5 text-sm text-text-primary placeholder:text-text-muted focus:outline-none focus:border-accent-gold/50 focus:ring-2 focus:ring-accent-gold/15 transition-all duration-200';
 
-const labelClass = 'text-xs font-semibold text-text-secondary uppercase tracking-wide mb-1 flex items-center gap-1';
+const labelClass = 'text-xs font-semibold text-text-secondary uppercase tracking-wide mb-1.5 flex items-center gap-1.5 transition-colors duration-200';
 
 const AutoBadge = ({ value }: { value: string }) =>
   value ? (
-    <span className="text-[9px] px-1 py-0.5 rounded bg-accent-green/20 text-accent-green normal-case tracking-normal">
+    <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-accent-green/15 text-accent-green normal-case tracking-normal border border-accent-green/20 animate-slide-up">
       자동입력
     </span>
   ) : null;
+
+/**
+ * 한글 입력 깨짐 방지 인풋
+ * 로컬 상태로 입력을 관리하고, blur 또는 composition 완료 시 부모에 전달
+ * 천지인, 나랏글, 2벌식 등 모든 한글 IME 지원
+ */
+const KoreanInput = ({
+  value,
+  onChange,
+  className,
+  placeholder,
+  type,
+  autoFocus,
+}: {
+  value: string;
+  onChange: (val: string) => void;
+  className?: string;
+  placeholder?: string;
+  type?: string;
+  autoFocus?: boolean;
+}) => {
+  const [localValue, setLocalValue] = useState(value);
+  const isComposing = useRef(false);
+  const isFocused = useRef(false);
+
+  // 외부 value 변경 시 (OCR 자동입력 등) — 포커스 안 된 상태에서만 동기화
+  if (!isFocused.current && value !== localValue) {
+    setLocalValue(value);
+  }
+
+  return (
+    <input
+      type={type || 'text'}
+      className={className}
+      placeholder={placeholder}
+      value={localValue}
+      autoFocus={autoFocus}
+      onFocus={() => { isFocused.current = true; }}
+      onBlur={() => {
+        isFocused.current = false;
+        if (localValue !== value) onChange(localValue);
+      }}
+      onCompositionStart={() => { isComposing.current = true; }}
+      onCompositionEnd={() => {
+        isComposing.current = false;
+        // 조합 끝나면 현재값 부모에 전달
+        onChange(localValue);
+      }}
+      onChange={(e) => {
+        const val = e.target.value;
+        setLocalValue(val);
+        // 조합 중이 아니면 바로 전달 (영문/숫자 입력)
+        if (!isComposing.current) {
+          onChange(val);
+        }
+      }}
+    />
+  );
+};
+
+/** 한글 입력 깨짐 방지 textarea */
+const KoreanTextarea = ({
+  value,
+  onChange,
+  className,
+  placeholder,
+}: {
+  value: string;
+  onChange: (val: string) => void;
+  className?: string;
+  placeholder?: string;
+}) => {
+  const [localValue, setLocalValue] = useState(value);
+  const isComposing = useRef(false);
+  const isFocused = useRef(false);
+
+  if (!isFocused.current && value !== localValue) {
+    setLocalValue(value);
+  }
+
+  return (
+    <textarea
+      className={className}
+      placeholder={placeholder}
+      value={localValue}
+      onFocus={() => { isFocused.current = true; }}
+      onBlur={() => {
+        isFocused.current = false;
+        if (localValue !== value) onChange(localValue);
+      }}
+      onCompositionStart={() => { isComposing.current = true; }}
+      onCompositionEnd={() => {
+        isComposing.current = false;
+        onChange(localValue);
+      }}
+      onChange={(e) => {
+        const val = e.target.value;
+        setLocalValue(val);
+        if (!isComposing.current) {
+          onChange(val);
+        }
+      }}
+    />
+  );
+};
 
 const RecordForm = ({ data, onUpdate }: RecordFormProps) => {
   return (
@@ -39,20 +144,20 @@ const RecordForm = ({ data, onUpdate }: RecordFormProps) => {
       <div className="grid grid-cols-2 gap-3">
         <div>
           <label className={labelClass}>회사명 <span className="text-accent-red">*</span> <AutoBadge value={data.company} /></label>
-          <input
+          <KoreanInput
             className={`${inputClass} ${!data.company.trim() ? 'border-accent-red/50' : ''}`}
             placeholder="업체/공장명 (필수)"
             value={data.company}
-            onChange={(e) => onUpdate('company', e.target.value)}
+            onChange={(val) => onUpdate('company', val)}
           />
         </div>
         <div>
           <label className={labelClass}>부스번호</label>
-          <input
+          <KoreanInput
             className={inputClass}
             placeholder="1.1-A23"
             value={data.booth}
-            onChange={(e) => onUpdate('booth', e.target.value)}
+            onChange={(val) => onUpdate('booth', val)}
           />
         </div>
       </div>
@@ -60,55 +165,55 @@ const RecordForm = ({ data, onUpdate }: RecordFormProps) => {
       {/* Contact info */}
       <div>
         <label className={labelClass}>담당자</label>
-        <input
+        <KoreanInput
           className={inputClass}
           placeholder="담당자 이름"
           value={data.contact}
-          onChange={(e) => onUpdate('contact', e.target.value)}
+          onChange={(val) => onUpdate('contact', val)}
         />
       </div>
 
       <div className="grid grid-cols-2 gap-3">
         <div>
           <label className={labelClass}>전화</label>
-          <input
+          <KoreanInput
             className={inputClass}
             type="tel"
             placeholder="+86-..."
             value={data.phone}
-            onChange={(e) => onUpdate('phone', e.target.value)}
+            onChange={(val) => onUpdate('phone', val)}
           />
         </div>
         <div>
           <label className={labelClass}>위챗 <AutoBadge value={data.wechat} /></label>
-          <input
+          <KoreanInput
             className={inputClass}
             placeholder="WeChat ID"
             value={data.wechat}
-            onChange={(e) => onUpdate('wechat', e.target.value)}
+            onChange={(val) => onUpdate('wechat', val)}
           />
         </div>
       </div>
 
       <div>
         <label className={labelClass}>이메일</label>
-        <input
+        <KoreanInput
           className={inputClass}
           type="email"
           placeholder="email@example.com"
           value={data.email}
-          onChange={(e) => onUpdate('email', e.target.value)}
+          onChange={(val) => onUpdate('email', val)}
         />
       </div>
 
       <div>
         <label className={labelClass}>웹사이트</label>
-        <input
+        <KoreanInput
           className={inputClass}
           type="url"
           placeholder="www.example.com"
           value={data.website}
-          onChange={(e) => onUpdate('website', e.target.value)}
+          onChange={(val) => onUpdate('website', val)}
         />
       </div>
 
@@ -116,12 +221,12 @@ const RecordForm = ({ data, onUpdate }: RecordFormProps) => {
       <div>
         <label className={labelClass}>카탈로그 링크 <AutoBadge value={data.catalogUrl} /></label>
         <div className="flex gap-2">
-          <input
+          <KoreanInput
             className={`${inputClass} flex-1`}
             type="url"
             placeholder="QR 스캔으로 자동 입력됩니다"
             value={data.catalogUrl}
-            onChange={(e) => onUpdate('catalogUrl', e.target.value)}
+            onChange={(val) => onUpdate('catalogUrl', val)}
           />
           {data.catalogUrl && (
             <a
@@ -162,11 +267,11 @@ const RecordForm = ({ data, onUpdate }: RecordFormProps) => {
       {/* Memo */}
       <div>
         <label className={labelClass}>메모</label>
-        <textarea
+        <KoreanTextarea
           className={`${inputClass} min-h-[80px] resize-none`}
           placeholder="MOQ, 단가, 거래조건 등 자유롭게 메모하세요"
           value={data.memo}
-          onChange={(e) => onUpdate('memo', e.target.value)}
+          onChange={(val) => onUpdate('memo', val)}
         />
       </div>
     </div>
@@ -185,7 +290,6 @@ const ProductListEditor = ({
   const [editingIdx, setEditingIdx] = useState<number | null>(null);
   const [editingText, setEditingText] = useState('');
 
-  // 쉼표로 구분된 제품 목록
   const items = value ? value.split(',').map((s) => s.trim()).filter(Boolean) : [];
 
   const save = (newItems: string[]) => {
@@ -226,18 +330,16 @@ const ProductListEditor = ({
         취급 제품
       </label>
 
-      {/* 제품 목록 */}
       {items.length > 0 && (
         <div className="flex flex-col gap-1.5 mb-2">
           {items.map((item, idx) => (
             <div key={idx} className="flex items-center gap-2">
               {editingIdx === idx ? (
                 <>
-                  <input
+                  <KoreanInput
                     className="flex-1 bg-bg-elevated border border-accent-gold/40 rounded-lg px-3 py-2 text-sm text-text-primary focus:outline-none"
                     value={editingText}
-                    onChange={(e) => setEditingText(e.target.value)}
-                    onKeyDown={(e) => { if (e.key === 'Enter') saveEdit(); }}
+                    onChange={(val) => setEditingText(val)}
                     autoFocus
                   />
                   <button
@@ -271,14 +373,12 @@ const ProductListEditor = ({
         </div>
       )}
 
-      {/* 새 제품 추가 */}
       <div className="flex gap-2">
-        <input
+        <KoreanInput
           className="flex-1 bg-bg-elevated border border-border rounded-lg px-3 py-2.5 text-sm text-text-primary placeholder:text-text-muted focus:outline-none focus:border-accent-gold/40"
           placeholder="제품명 입력 후 추가"
           value={newItem}
-          onChange={(e) => setNewItem(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter') addItem(); }}
+          onChange={(val) => setNewItem(val)}
         />
         <button
           onClick={addItem}

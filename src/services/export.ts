@@ -1,5 +1,6 @@
 import { Share } from '@capacitor/share';
 import { Filesystem, Directory } from '@capacitor/filesystem';
+import { Capacitor } from '@capacitor/core';
 import { jsPDF } from 'jspdf';
 import type { FullRecord } from './database';
 
@@ -43,6 +44,121 @@ export const exportCSV = (records: FullRecord[]): string => {
 
 export const exportJSON = (records: FullRecord[]): string => {
   return JSON.stringify(records, null, 2);
+};
+
+/** 상세 내역 포함 CSV (태그, 카탈로그URL, 주소, 음성클립수 등 전체 필드) */
+export const exportDetailCSV = (records: FullRecord[]): string => {
+  const headers = [
+    '날짜', '시간', '회사명', '부스번호', '담당자', '전화',
+    '이메일', '위챗', '웹사이트', '주소', '제품', '카테고리',
+    '메모', '별점', '태그', '카탈로그URL', '사진수', '음성수',
+    '사진파일명', '생성일', '수정일',
+  ];
+
+  const rows = records.map((r) => [
+    r.date,
+    r.time,
+    escapeCSV(r.company),
+    escapeCSV(r.booth),
+    escapeCSV(r.contact),
+    escapeCSV(r.phone),
+    escapeCSV(r.email),
+    escapeCSV(r.wechat),
+    escapeCSV(r.website),
+    escapeCSV(r.address),
+    escapeCSV(r.products),
+    escapeCSV(r.category),
+    escapeCSV(r.memo),
+    String(r.rating),
+    escapeCSV(r.tags ?? ''),
+    escapeCSV(r.catalogUrl ?? ''),
+    String(r.photos.length),
+    String(r.voiceClips.length),
+    escapeCSV(r.photos.map((p) => p.filename).join('; ')),
+    r.createdAt,
+    r.updatedAt,
+  ]);
+
+  return BOM + [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
+};
+
+/** 상세 내역 포함 PDF (각 기록마다 전체 필드를 카드 형태로 출력) */
+export const exportDetailPDF = (records: FullRecord[]): void => {
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const margin = 15;
+  const contentWidth = pageWidth - margin * 2;
+
+  const sorted = [...records].sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time));
+
+  // 제목
+  doc.setFontSize(18);
+  doc.text('Canton Sourcer - Detail Report', pageWidth / 2, margin + 6, { align: 'center' });
+  doc.setFontSize(9);
+  doc.text(`Export: ${new Date().toLocaleDateString('ko-KR')} | Total: ${sorted.length}`, pageWidth / 2, margin + 12, { align: 'center' });
+
+  let y = margin + 20;
+
+  const addField = (label: string, value: string) => {
+    if (!value) return;
+    if (y + 10 > pageHeight - margin) {
+      doc.addPage();
+      y = margin + 10;
+    }
+    doc.setFontSize(7);
+    doc.setTextColor(120, 120, 120);
+    doc.text(label, margin, y);
+    doc.setFontSize(9);
+    doc.setTextColor(0, 0, 0);
+    // 긴 텍스트 줄바꿈
+    const lines = doc.splitTextToSize(value, contentWidth);
+    doc.text(lines, margin, y + 4);
+    y += 4 + lines.length * 4 + 2;
+  };
+
+  sorted.forEach((r, idx) => {
+    if (idx > 0) {
+      if (y + 60 > pageHeight - margin) {
+        doc.addPage();
+        y = margin + 10;
+      } else {
+        // 구분선
+        doc.setDrawColor(200, 200, 200);
+        doc.line(margin, y, pageWidth - margin, y);
+        y += 6;
+      }
+    }
+
+    // 회사명 (굵게)
+    doc.setFontSize(12);
+    doc.setTextColor(0, 0, 0);
+    doc.text(r.company || 'No Name', margin, y);
+    doc.setFontSize(8);
+    doc.setTextColor(100, 100, 100);
+    doc.text(`${r.date} ${r.time}  |  Rating: ${'*'.repeat(r.rating)}`, margin, y + 5);
+    y += 12;
+
+    addField('Booth', r.booth);
+    addField('Contact', r.contact);
+    addField('Phone', r.phone);
+    addField('Email', r.email);
+    addField('WeChat', r.wechat);
+    addField('Website', r.website);
+    addField('Address', r.address);
+    addField('Products', r.products);
+    addField('Category', r.category);
+    addField('Tags', r.tags ?? '');
+    addField('Catalog URL', r.catalogUrl ?? '');
+    addField('Memo', r.memo);
+    addField('Photos', r.photos.map((p) => p.filename).join(', '));
+    addField('Voice Clips', r.voiceClips.length > 0 ? `${r.voiceClips.length} clips` : '');
+
+    y += 4;
+  });
+
+  const today = new Date().toISOString().slice(0, 10);
+  savePdfFile(doc, `canton-sourcer-detail-${today}.pdf`);
 };
 
 export const shareFile = async (
@@ -188,29 +304,79 @@ export const exportPDF = (records: FullRecord[]): void => {
   doc.setDrawColor(200, 200, 200);
   doc.line(margin, currentY - 2, pageWidth - margin, currentY - 2);
 
-  // 파일 자동 다운로드 (downloadFileWeb 패턴)
   const today = new Date().toISOString().slice(0, 10);
   const filename = `canton-sourcer-${today}.pdf`;
-  const pdfBlob = doc.output('blob');
-  const url = URL.createObjectURL(pdfBlob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
+  savePdfFile(doc, filename);
 };
 
-// Web fallback for development
-export const downloadFileWeb = (
+// 파일 다운로드 — 네이티브(Android)와 웹 모두 지원
+export const downloadFileWeb = async (
   content: string,
   filename: string,
   mimeType: string,
-): void => {
+): Promise<void> => {
+  const { Capacitor } = await import('@capacitor/core');
+
+  if (Capacitor.isNativePlatform()) {
+    try {
+      const base64Content = btoa(unescape(encodeURIComponent(content)));
+      const path = `export/${filename}`;
+      await Filesystem.writeFile({
+        path,
+        data: base64Content,
+        directory: Directory.Cache,
+        recursive: true,
+      });
+      const uriResult = await Filesystem.getUri({ path, directory: Directory.Cache });
+      await Share.share({
+        title: filename,
+        url: uriResult.uri,
+        dialogTitle: '파일 저장/공유',
+      });
+    } catch {
+      // 폴백: 웹 방식
+      webDownload(content, filename, mimeType);
+    }
+  } else {
+    webDownload(content, filename, mimeType);
+  }
+};
+
+/** PDF 파일 저장 — 네이티브 + 웹 */
+const savePdfFile = async (doc: jsPDF, filename: string): Promise<void> => {
+  if (Capacitor.isNativePlatform()) {
+    try {
+      const base64 = doc.output('datauristring').split(',')[1];
+      const path = `export/${filename}`;
+      await Filesystem.writeFile({ path, data: base64, directory: Directory.Cache, recursive: true });
+      const uriResult = await Filesystem.getUri({ path, directory: Directory.Cache });
+      await Share.share({ title: filename, url: uriResult.uri, dialogTitle: 'PDF 저장/공유' });
+    } catch {
+      const pdfBlob = doc.output('blob');
+      const url = URL.createObjectURL(pdfBlob);
+      const a = document.createElement('a');
+      a.href = url; a.download = filename;
+      document.body.appendChild(a); a.click(); document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+  } else {
+    const pdfBlob = doc.output('blob');
+    const url = URL.createObjectURL(pdfBlob);
+    const a = document.createElement('a');
+    a.href = url; a.download = filename;
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
+};
+
+const webDownload = (content: string, filename: string, mimeType: string): void => {
   const blob = new Blob([content], { type: mimeType });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
   a.download = filename;
+  document.body.appendChild(a);
   a.click();
+  document.body.removeChild(a);
   URL.revokeObjectURL(url);
 };

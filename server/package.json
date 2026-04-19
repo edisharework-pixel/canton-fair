@@ -1,0 +1,13 @@
+{
+  "name": "canton-sourcer-server",
+  "version": "1.0.0",
+  "description": "Canton Sourcer 동기화 서버",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "archiver": "^7.0.1",
+    "cors": "^2.8.5",
+    "express": "^4.21.0"
+  }
+}

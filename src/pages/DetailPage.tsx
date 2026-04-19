@@ -3,10 +3,121 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { useRecordStore } from '../stores/useRecordStore';
 import StarRating from '../components/record/StarRating';
 import ConfirmDialog from '../components/common/ConfirmDialog';
-import { readFile, getPhotoPath, getVoiceClipPath } from '../services/filesystem';
+import { readFile, getPhotoPath, getVoiceClipPath, deleteFile } from '../services/filesystem';
+import { deletePhoto as deletePhotoFromDB } from '../services/database';
 import { generateTags } from '../services/tagger';
+import { exportCSV, exportJSON, exportPDF, downloadFileWeb } from '../services/export';
 import { PHOTO_TYPE_LABELS } from '../utils/constants';
 import { formatDate, formatDuration } from '../utils/date';
+
+/** 풀스크린 사진 뷰어 — 좌우 스와이프 + 핀치줌 */
+const FullscreenViewer = ({
+  photos,
+  photoSrcs,
+  initialId,
+  onClose,
+}: {
+  photos: { id: string; type: string }[];
+  photoSrcs: Map<string, string>;
+  initialId: string;
+  onClose: () => void;
+}) => {
+  const [currentIdx, setCurrentIdx] = useState(photos.findIndex((p) => p.id === initialId) || 0);
+  const [scale, setScale] = useState(1);
+  const touchStartX = useRef(0);
+  const lastDistance = useRef(0);
+
+  const handleTouchStart = (e: React.TouchEvent) => {
+    if (e.touches.length === 1) {
+      touchStartX.current = e.touches[0].clientX;
+    } else if (e.touches.length === 2) {
+      lastDistance.current = Math.hypot(
+        e.touches[0].clientX - e.touches[1].clientX,
+        e.touches[0].clientY - e.touches[1].clientY
+      );
+    }
+  };
+
+  const handleTouchMove = (e: React.TouchEvent) => {
+    if (e.touches.length === 2) {
+      const dist = Math.hypot(
+        e.touches[0].clientX - e.touches[1].clientX,
+        e.touches[0].clientY - e.touches[1].clientY
+      );
+      if (lastDistance.current > 0) {
+        const newScale = Math.max(1, Math.min(4, scale * (dist / lastDistance.current)));
+        setScale(newScale);
+      }
+      lastDistance.current = dist;
+    }
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent) => {
+    if (e.changedTouches.length === 1 && scale <= 1) {
+      const dx = e.changedTouches[0].clientX - touchStartX.current;
+      if (dx < -60 && currentIdx < photos.length - 1) setCurrentIdx(currentIdx + 1);
+      if (dx > 60 && currentIdx > 0) setCurrentIdx(currentIdx - 1);
+    }
+    lastDistance.current = 0;
+    if (scale < 1.1) setScale(1);
+  };
+
+  const current = photos[currentIdx];
+  const src = photoSrcs.get(current?.id ?? '');
+  const typeLabel = PHOTO_TYPE_LABELS[current?.type as keyof typeof PHOTO_TYPE_LABELS] ?? current?.type;
+
+  return (
+    <div className="fixed inset-0 z-[100] bg-black photo-viewer-overlay flex flex-col" onClick={onClose}>
+      {/* 상단 바 */}
+      <div className="flex items-center justify-between px-4 pt-12 pb-3 bg-gradient-to-b from-black/60 to-transparent relative z-10">
+        <span className="text-white/80 text-sm font-medium">{typeLabel}</span>
+        <span className="text-white/60 text-xs">{currentIdx + 1} / {photos.length}</span>
+        <button onClick={onClose} className="text-white/80 text-lg active:opacity-60">✕</button>
+      </div>
+
+      {/* 이미지 */}
+      <div
+        className="flex-1 flex items-center justify-center overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={handleTouchEnd}
+      >
+        {src ? (
+          <img
+            src={src}
+            alt={typeLabel}
+            className="max-w-full max-h-full object-contain photo-viewer-image transition-transform"
+            style={{ transform: `scale(${scale})` }}
+          />
+        ) : (
+          <span className="text-white/40 text-lg">사진을 불러올 수 없습니다</span>
+        )}
+      </div>
+
+      {/* 하단 썸네일 네비게이션 */}
+      {photos.length > 1 && (
+        <div className="flex justify-center gap-2 pb-8 pt-3 bg-gradient-to-t from-black/60 to-transparent" onClick={(e) => e.stopPropagation()}>
+          {photos.map((p, idx) => (
+            <button
+              key={p.id}
+              onClick={() => { setCurrentIdx(idx); setScale(1); }}
+              className={`w-12 h-12 rounded-lg overflow-hidden border-2 transition-all ${
+                idx === currentIdx ? 'border-white scale-110' : 'border-white/20 opacity-50'
+              }`}
+            >
+              {photoSrcs.get(p.id) ? (
+                <img src={photoSrcs.get(p.id)} alt="" className="w-full h-full object-cover" />
+              ) : (
+                <div className="w-full h-full bg-white/10" />
+              )}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
 
 const DetailPage = () => {
   const navigate = useNavigate();
@@ -15,6 +126,7 @@ const DetailPage = () => {
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [playingClipId, setPlayingClipId] = useState<string | null>(null);
   const [selectedPhoto, setSelectedPhoto] = useState<string | null>(null);
+  const [fullscreenPhotoId, setFullscreenPhotoId] = useState<string | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [photoSrcs, setPhotoSrcs] = useState<Map<string, string>>(new Map());
   const [tags, setTags] = useState<string[]>([]);
@@ -66,6 +178,22 @@ const DetailPage = () => {
 
   const { updateCurrentRecord } = useRecordStore();
 
+  const handleDeletePhoto = async (photoId: string) => {
+    await deletePhotoFromDB(photoId);
+    await deleteFile(getPhotoPath(photoId));
+    setPhotoSrcs((prev) => { const next = new Map(prev); next.delete(photoId); return next; });
+    setSelectedPhoto(null);
+    useRecordStore.setState((state) => {
+      if (!state.currentRecord) return state;
+      return {
+        currentRecord: {
+          ...state.currentRecord,
+          photos: state.currentRecord.photos.filter((p) => p.id !== photoId),
+        },
+      };
+    });
+  };
+
   const saveTags = async (newTags: string[]) => {
     setTags(newTags);
     if (currentRecord) {
@@ -87,10 +215,12 @@ const DetailPage = () => {
 
   const autoGenerateTags = async () => {
     if (!currentRecord) return;
-    // 제품 사진 찾기
-    const productPhoto = currentRecord.photos.find((p) => p.type === 'product')
-      || currentRecord.photos.find((p) => p.type === 'sign')
-      || currentRecord.photos[0];
+    // 제품/간판/카탈로그 사진에서만 태그 분석 (명함, QR은 제외)
+    const tagTargetTypes = ['product', 'sign', 'catalog'];
+    const productPhoto = tagTargetTypes.reduce<typeof currentRecord.photos[0] | undefined>(
+      (found, type) => found || currentRecord.photos.find((p) => p.type === type),
+      undefined,
+    );
 
     if (!productPhoto) {
       setTagError('분석할 사진이 없습니다');
@@ -131,8 +261,22 @@ const DetailPage = () => {
 
   if (!currentRecord) {
     return (
-      <div className="min-h-screen bg-bg-primary flex items-center justify-center">
-        <div className="w-8 h-8 border-2 border-accent-gold border-t-transparent rounded-full animate-spin" />
+      <div className="min-h-screen bg-bg-primary pb-8">
+        <div className="header-spacer" />
+        <div className="px-5 pt-4 space-y-4">
+          <div className="skeleton h-6 w-40 rounded" />
+          <div className="skeleton h-4 w-64 rounded" />
+          <div className="grid grid-cols-3 gap-2">
+            <div className="skeleton aspect-square rounded-xl" />
+            <div className="skeleton aspect-square rounded-xl" />
+            <div className="skeleton aspect-square rounded-xl" />
+          </div>
+          <div className="space-y-2">
+            <div className="skeleton h-16 rounded-xl" />
+            <div className="skeleton h-16 rounded-xl" />
+            <div className="skeleton h-16 rounded-xl" />
+          </div>
+        </div>
       </div>
     );
   }
@@ -175,19 +319,16 @@ const DetailPage = () => {
           <div className="flex gap-2">
             <button
               onClick={() => navigate(`/capture/${currentRecord.id}`)}
-              className="bg-accent-gold text-bg-primary text-sm font-bold px-4 py-2.5 rounded-xl active:opacity-80 shadow-lg shadow-accent-gold/25 flex items-center gap-1.5"
+              className="bg-accent-gold text-bg-primary text-sm font-bold px-5 py-3 rounded-lg active:opacity-80 shadow-lg shadow-accent-gold/25 flex items-center gap-2"
             >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
-                <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
-              </svg>
+              <img src="/icons/edit.png" alt="수정" className="w-6 h-6 object-contain" />
               수정
             </button>
             <button
               onClick={() => setShowDeleteDialog(true)}
-              className="text-accent-red text-sm font-semibold px-3 py-2.5 rounded-xl border border-accent-red/20 active:bg-accent-red/10 flex items-center gap-1.5"
+              className="bg-accent-red/15 text-accent-red text-sm font-bold px-5 py-3 rounded-lg border border-accent-red/25 active:bg-accent-red/25 flex items-center gap-2"
             >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <polyline points="3 6 5 6 21 6" />
                 <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
               </svg>
@@ -304,54 +445,222 @@ const DetailPage = () => {
             사진 갤러리 ({allPhotos.length})
           </h3>
 
-          {/* 그리드 갤러리 */}
+          {/* 그리드 갤러리 — 탭: 선택, 더블탭: 풀스크린 */}
           <div className="grid grid-cols-3 gap-2">
-            {allPhotos.map((photo) => {
+            {allPhotos.map((photo, idx) => {
               const src = photoSrcs.get(photo.id);
               const typeLabel = PHOTO_TYPE_LABELS[photo.type as keyof typeof PHOTO_TYPE_LABELS] || photo.type;
               return (
                 <button
                   key={photo.id}
                   onClick={() => setSelectedPhoto(selectedPhoto === photo.id ? null : photo.id)}
-                  className={`relative aspect-square rounded-xl overflow-hidden border-2 transition-all active:scale-95 ${
+                  onDoubleClick={() => setFullscreenPhotoId(photo.id)}
+                  className={`relative aspect-square rounded-xl overflow-hidden border-2 transition-all active:scale-95 stagger-item ${
                     selectedPhoto === photo.id ? 'border-accent-gold' : 'border-border'
                   }`}
+                  style={{ animationDelay: `${idx * 80}ms` }}
                 >
                   {src ? (
-                    <img src={src} alt={typeLabel} className="w-full h-full object-cover" />
+                    <>
+                      <img src={src} alt={typeLabel} className="w-full h-full object-cover" />
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-transparent" />
+                    </>
                   ) : (
                     <div className="w-full h-full flex items-center justify-center bg-bg-elevated text-2xl">📷</div>
                   )}
                   {/* 타입 라벨 */}
-                  <span className="absolute bottom-0 left-0 right-0 bg-bg-primary/70 backdrop-blur-sm text-[10px] text-text-primary font-semibold text-center py-1">
+                  <span className="absolute bottom-0 left-0 right-0 text-[10px] text-white font-semibold text-center py-1.5 z-10">
                     {typeLabel}
+                  </span>
+                  {/* 확대 아이콘 */}
+                  <span className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/30 backdrop-blur-sm flex items-center justify-center text-white/70">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                      <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />
+                    </svg>
                   </span>
                 </button>
               );
             })}
           </div>
+          <p className="text-[10px] text-text-muted text-center mt-1.5">사진을 두 번 탭하면 크게 볼 수 있습니다</p>
 
-          {/* 선택된 사진 큰 프리뷰 */}
-          {selectedPhoto && photoSrcs.get(selectedPhoto) && (
-            <div className="mt-3 rounded-2xl overflow-hidden border border-border card-glow">
-              <img
-                src={photoSrcs.get(selectedPhoto)!}
-                alt="확대 보기"
-                className="w-full object-contain max-h-[400px] bg-bg-surface"
-              />
-            </div>
-          )}
+          {/* 선택된 사진 큰 프리뷰 + 분석 버튼 */}
+          {selectedPhoto && photoSrcs.get(selectedPhoto) && (() => {
+            const selectedPhotoObj = currentRecord.photos.find((p) => p.id === selectedPhoto);
+            const isCardOrSign = selectedPhotoObj?.type === 'card' || selectedPhotoObj?.type === 'sign';
+
+            return (
+              <div className="mt-3">
+                <div className="rounded-2xl overflow-hidden border border-border card-glow">
+                  <img
+                    src={photoSrcs.get(selectedPhoto)!}
+                    alt="확대 보기"
+                    className="w-full object-contain max-h-[400px] bg-bg-surface"
+                  />
+                </div>
+                {/* 삭제 버튼 */}
+                <div className="flex gap-2 mt-2">
+                  <button
+                    onClick={() => handleDeletePhoto(selectedPhoto)}
+                    className="flex-1 py-3 rounded-xl bg-accent-red/15 border border-accent-red/20 text-sm font-bold text-accent-red active:bg-accent-red/25 flex items-center justify-center gap-1.5"
+                  >
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="3 6 5 6 21 6" /><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /></svg>
+                    삭제
+                  </button>
+                </div>
+
+                {isCardOrSign ? (
+                  /* 명함/간판 → OCR 회사정보 분석 */
+                  <button
+                    onClick={async () => {
+                      const src = photoSrcs.get(selectedPhoto);
+                      if (!src) return;
+                      setIsTagging(true);
+                      setTagError('');
+                      try {
+                        const base64 = src.replace(/^data:image\/jpeg;base64,/, '');
+                        const ocrType = selectedPhotoObj?.type === 'sign' ? 'sign' : 'card';
+                        const { processOCR, replaceWithOCRResult } = await import('../services/ocr');
+                        const ocrResult = await processOCR(base64, ocrType as 'sign' | 'card');
+                        if (ocrResult) {
+                          // 명함이면 QR코드도 디코딩하여 위챗 ID 추출
+                          if (ocrType === 'card' && !ocrResult.wechat) {
+                            try {
+                              const { decodeQR } = await import('../services/qrcode');
+                              const { extractWechatId } = await import('../services/qrcode');
+                              const qrData = await decodeQR(base64);
+                              if (qrData) {
+                                const wechatId = extractWechatId(qrData);
+                                if (wechatId) ocrResult.wechat = wechatId;
+                              }
+                            } catch {}
+                          }
+                          // 기존 정보를 메모에 백업하고 새 정보로 교체
+                          const merged = replaceWithOCRResult(
+                            {
+                              company: currentRecord.company,
+                              booth: currentRecord.booth,
+                              contact: currentRecord.contact,
+                              phone: currentRecord.phone,
+                              email: currentRecord.email,
+                              wechat: currentRecord.wechat,
+                              website: currentRecord.website,
+                              products: currentRecord.products,
+                              address: currentRecord.address,
+                              memo: currentRecord.memo,
+                            },
+                            ocrResult,
+                          );
+                          await updateCurrentRecord(merged);
+                          setTagError('');
+                          setTagInput('');
+                          setTagError('✅ 회사정보 업데이트 완료! 이전 담당자는 메모에 저장됨');
+                          setTimeout(() => setTagError(''), 3000);
+                        } else {
+                          setTagError('OCR 분석에 실패했습니다. 다시 시도해주세요.');
+                          setTimeout(() => setTagError(''), 4000);
+                        }
+                      } catch (err) {
+                        setTagError(err instanceof Error ? err.message : 'OCR 분석 실패');
+                        setTimeout(() => setTagError(''), 4000);
+                      } finally {
+                        setIsTagging(false);
+                      }
+                    }}
+                    disabled={isTagging}
+                    className="w-full mt-2 py-3 rounded-xl bg-accent-blue/10 border border-accent-blue/20 text-sm font-bold text-accent-blue active:bg-accent-blue/20 disabled:opacity-50 flex items-center justify-center gap-2"
+                  >
+                    {isTagging ? (
+                      <>
+                        <div className="w-4 h-4 border-2 border-accent-blue border-t-transparent rounded-full animate-spin" />
+                        회사정보 분석 중...
+                      </>
+                    ) : (
+                      <>💳 이 {selectedPhotoObj?.type === 'card' ? '명함' : '간판'}으로 회사정보 분석</>
+                    )}
+                  </button>
+                ) : (
+                  /* 제품/카탈로그 → AI 태그 생성 */
+                  <button
+                    onClick={async () => {
+                      const src = photoSrcs.get(selectedPhoto);
+                      if (!src) return;
+                      setIsTagging(true);
+                      setTagError('');
+                      try {
+                        const base64 = src.replace(/^data:image\/jpeg;base64,/, '');
+                        const newTags = await generateTags(base64);
+                        const merged = [...new Set([...tags, ...newTags])];
+                        await saveTags(merged);
+                      } catch (err) {
+                        setTagError(err instanceof Error ? err.message : 'AI 분석 실패');
+                        setTimeout(() => setTagError(''), 4000);
+                      } finally {
+                        setIsTagging(false);
+                      }
+                    }}
+                    disabled={isTagging}
+                    className="w-full mt-2 py-3 rounded-xl bg-accent-gold/10 border border-accent-gold/20 text-sm font-bold text-accent-gold active:bg-accent-gold/20 disabled:opacity-50 flex items-center justify-center gap-2"
+                  >
+                    {isTagging ? (
+                      <>
+                        <div className="w-4 h-4 border-2 border-accent-gold border-t-transparent rounded-full animate-spin" />
+                        이 사진 분석 중...
+                      </>
+                    ) : (
+                      <>✨ 이 사진으로 AI 태그 생성</>
+                    )}
+                  </button>
+                )}
+              </div>
+            );
+          })()}
         </div>
       )}
+
+      {/* 내보내기 - 상세 정보 위에 배치 */}
+      <div className="px-5 mb-4">
+        <h3 className="text-sm font-bold text-text-primary mb-3 flex items-center gap-2">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+            <polyline points="7 10 12 15 17 10" />
+            <line x1="12" y1="15" x2="12" y2="3" />
+          </svg>
+          이 기록 내보내기
+        </h3>
+        <div className="flex gap-2">
+          <button
+            onClick={() => exportPDF([currentRecord])}
+            className="flex-1 py-3 rounded-lg bg-bg-surface border border-border text-sm font-bold text-accent-red active:bg-bg-elevated flex items-center justify-center gap-1.5"
+          >
+            📄 PDF
+          </button>
+          <button
+            onClick={() => {
+              const csv = exportCSV([currentRecord]);
+              downloadFileWeb(csv, `${currentRecord.company || 'record'}.csv`, 'text/csv');
+            }}
+            className="flex-1 py-3 rounded-lg bg-bg-surface border border-border text-sm font-bold text-accent-green active:bg-bg-elevated flex items-center justify-center gap-1.5"
+          >
+            📊 CSV
+          </button>
+          <button
+            onClick={() => {
+              const json = exportJSON([currentRecord]);
+              downloadFileWeb(json, `${currentRecord.company || 'record'}.json`, 'application/json');
+            }}
+            className="flex-1 py-3 rounded-lg bg-bg-surface border border-border text-sm font-bold text-accent-blue active:bg-bg-elevated flex items-center justify-center gap-1.5"
+          >
+            💾 JSON
+          </button>
+        </div>
+      </div>
 
       {/* 상세 정보 */}
       <div className="px-5 mb-4">
         <h3 className="text-sm font-bold text-text-primary mb-3 flex items-center gap-2">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-            <polyline points="14 2 14 8 20 8" />
-          </svg>
-          상세 정보
+          <img src="/icons/bizinfo.png" alt="기업정보" className="w-5 h-5 object-contain" />
+          기업정보
         </h3>
         <div className="flex flex-col gap-2">
           {fields.map((field) => (
@@ -428,6 +737,16 @@ const DetailPage = () => {
         onConfirm={handleDelete}
         onCancel={() => setShowDeleteDialog(false)}
       />
+
+      {/* 풀스크린 사진 뷰어 */}
+      {fullscreenPhotoId && (
+        <FullscreenViewer
+          photos={allPhotos}
+          photoSrcs={photoSrcs}
+          initialId={fullscreenPhotoId}
+          onClose={() => setFullscreenPhotoId(null)}
+        />
+      )}
     </div>
   );
 };

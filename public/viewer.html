@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Canton Sourcer - PC 뷰어</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root { --bg: #fbf8ff; --card: #edecfe; --text: #191b27; --sub: #585d75; --muted: #847560; --accent: #7e5700; --accent-bg: #ffb300; --border: #d6c4ac; --elevated: #e1e1f3; --green: #006875; --red: #ba1a1a; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0b0f1a; --card: #131825; --text: #edeef2; --sub: #c1c5e1; --muted: #585d75; --accent: #ffb300; --accent-bg: #ffb300; --border: #1c2236; --elevated: #1a2035; --green: #00d5ed; --red: #f06060; }
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'Inter', -apple-system, sans-serif; background: var(--bg); color: var(--text); }
+
+  /* 드롭존 */
+  .dropzone { max-width: 600px; margin: 100px auto; text-align: center; padding: 60px 40px; border: 3px dashed var(--border); border-radius: 20px; background: var(--card); }
+  .dropzone.dragging { border-color: var(--accent-bg); background: rgba(255,179,0,0.05); }
+  .dropzone h1 { font-family: 'Manrope', sans-serif; font-size: 28px; color: var(--accent); margin-bottom: 12px; }
+  .dropzone p { color: var(--sub); font-size: 14px; margin-bottom: 24px; line-height: 1.6; }
+  .dropzone-btn { display: inline-block; padding: 14px 32px; background: linear-gradient(135deg, #FFB300, #E6A200); color: #281900; font-weight: 700; font-size: 15px; border: none; border-radius: 12px; cursor: pointer; }
+  .dropzone-btn:hover { transform: scale(1.02); }
+  .dropzone-sub { color: var(--muted); font-size: 12px; margin-top: 16px; }
+
+  /* 메인 뷰어 */
+  .viewer { display: none; max-width: 900px; margin: 0 auto; padding: 20px; }
+  .viewer.active { display: block; }
+  .viewer-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; flex-wrap: wrap; gap: 12px; }
+  .viewer-header h1 { font-family: 'Manrope', sans-serif; font-size: 28px; color: var(--accent); }
+  .header-actions { display: flex; gap: 8px; }
+  .header-actions button { padding: 8px 16px; border-radius: 8px; border: 1px solid var(--border); background: var(--card); color: var(--text); font-size: 13px; font-weight: 600; cursor: pointer; }
+  .header-actions button:hover { background: var(--accent-bg); color: #281900; }
+  .subtitle { color: var(--sub); font-size: 14px; margin-bottom: 8px; }
+  .stats { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; }
+  .stats span { background: var(--card); border: 1px solid var(--border); padding: 6px 14px; border-radius: 8px; font-size: 13px; color: var(--sub); }
+  .search-box { width: 100%; padding: 12px 16px; border-radius: 10px; background: var(--elevated); border: 1px solid var(--border); color: var(--text); font-size: 14px; margin-bottom: 16px; outline: none; }
+  .search-box:focus { border-color: var(--accent); }
+
+  /* 카드 */
+  .record-card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin-bottom: 14px; display: flex; gap: 14px; align-items: flex-start; }
+  .record-card:hover { box-shadow: 0 4px 16px rgba(0,0,0,0.08); }
+  .card-thumb { width: 96px; height: 96px; border-radius: 10px; overflow: hidden; background: var(--elevated); flex-shrink: 0; }
+  .card-thumb img { width: 100%; height: 100%; object-fit: cover; }
+  .card-thumb-empty { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; font-size: 32px; opacity: 0.2; }
+  .card-body { flex: 1; min-width: 0; }
+  .card-title { font-family: 'Manrope', sans-serif; font-size: 16px; font-weight: 700; margin-bottom: 4px; }
+  .card-title.empty { color: var(--muted); font-style: italic; font-weight: 400; }
+  .card-products { font-size: 13px; color: var(--sub); margin-bottom: 6px; }
+  .card-meta { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .card-badge { font-size: 10px; font-weight: 600; padding: 3px 8px; border-radius: 4px; text-transform: uppercase; letter-spacing: 0.5px; }
+  .card-badge-cat { background: var(--elevated); color: var(--sub); }
+  .card-badge-booth { color: var(--green); }
+  .card-badge-done { background: rgba(0,104,117,0.1); color: var(--green); }
+  .card-time { font-size: 12px; color: var(--muted); margin-left: auto; }
+  .card-biz { width: 48px; height: 48px; border-radius: 8px; overflow: hidden; background: var(--elevated); border: 1px solid var(--border); flex-shrink: 0; }
+  .card-biz img { width: 100%; height: 100%; object-fit: cover; }
+  .card-biz-empty { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; font-size: 18px; opacity: 0.15; }
+
+  /* 상세 패널 */
+  .detail-panel { display: none; background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 20px; margin-bottom: 14px; }
+  .detail-panel.active { display: block; }
+  .detail-close { float: right; background: var(--elevated); border: none; padding: 6px 12px; border-radius: 6px; cursor: pointer; color: var(--text); font-weight: 600; }
+  .detail-photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; margin: 16px 0; }
+  .detail-photo { aspect-ratio: 1; border-radius: 8px; overflow: hidden; cursor: pointer; position: relative; }
+  .detail-photo img { width: 100%; height: 100%; object-fit: cover; }
+  .detail-photo:hover img { transform: scale(1.05); transition: 0.2s; }
+  .detail-photo-label { position: absolute; bottom: 0; left: 0; right: 0; background: rgba(0,0,0,0.6); color: white; font-size: 9px; text-align: center; padding: 3px; font-weight: 600; }
+  .detail-photo-dl { position: absolute; top: 4px; right: 4px; background: rgba(0,0,0,0.5); color: white; text-decoration: none; font-size: 14px; width: 24px; height: 24px; display: flex; align-items: center; justify-content: center; border-radius: 4px; }
+  .detail-field { background: var(--elevated); border-radius: 8px; padding: 10px 14px; margin-bottom: 6px; }
+  .detail-field-label { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; font-weight: 600; }
+  .detail-field-value { font-size: 14px; margin-top: 2px; word-break: break-all; }
+  .detail-field-value a { color: var(--green); text-decoration: underline; }
+  .detail-tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+  .detail-tag { background: rgba(255,179,0,0.12); color: var(--accent); border: 1px solid rgba(255,179,0,0.2); font-size: 11px; font-weight: 600; padding: 4px 10px; border-radius: 6px; }
+
+  /* 이미지 뷰어 */
+  .overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.9); z-index: 1000; flex-direction: column; align-items: center; justify-content: center; padding: 20px; }
+  .overlay.active { display: flex; }
+  .overlay img { max-width: 90%; max-height: 70vh; object-fit: contain; border-radius: 8px; }
+  .overlay-info { color: white; text-align: center; margin-top: 16px; }
+  .overlay-info p { margin-bottom: 12px; }
+  .overlay-btns { display: flex; gap: 10px; justify-content: center; }
+  .overlay-btns a, .overlay-btns button { padding: 10px 20px; border-radius: 8px; font-weight: 600; cursor: pointer; text-decoration: none; border: none; font-size: 14px; }
+  .btn-save { background: var(--accent-bg); color: #281900; }
+  .btn-close { background: #444; color: white; }
+
+  .date-header { font-family: 'Manrope', sans-serif; font-size: 15px; font-weight: 700; border-bottom: 1px solid var(--border); padding-bottom: 8px; margin-bottom: 12px; margin-top: 24px; }
+</style>
+</head>
+<body>
+
+<!-- 드롭존 (초기 화면) -->
+<div class="dropzone" id="dropzone">
+  <h1>Canton Sourcer</h1>
+  <p>핸드폰에서 내보낸 <strong>백업 파일(.json)</strong>을<br>여기로 드래그하거나 버튼을 눌러 선택하세요</p>
+  <button class="dropzone-btn" onclick="document.getElementById('fileInput').click()">📁 백업 파일 선택</button>
+  <input type="file" id="fileInput" accept=".json" style="display:none" onchange="handleFile(this.files[0])" />
+  <p class="dropzone-sub">핸드폰 앱 → 설정 → 백업 파일 다운로드</p>
+</div>
+
+<!-- 뷰어 (데이터 로드 후) -->
+<div class="viewer" id="viewer">
+  <div class="viewer-header">
+    <h1>Canton Sourcer</h1>
+    <div class="header-actions">
+      <button onclick="downloadAllPhotos()">📷 모든 사진 저장</button>
+      <button onclick="window.print()">🖨 인쇄</button>
+      <button onclick="location.reload()">🔄 다른 파일</button>
+    </div>
+  </div>
+  <p class="subtitle" id="subtitle"></p>
+  <div class="stats" id="stats"></div>
+  <input type="text" class="search-box" placeholder="회사명, 제품, 태그, 담당자 검색..." oninput="filterCards(this.value)" />
+  <div id="cardList"></div>
+</div>
+
+<!-- 이미지 뷰어 오버레이 -->
+<div class="overlay" id="imgOverlay" onclick="if(event.target===this)this.classList.remove('active')">
+  <img id="ovImg" src="" />
+  <div class="overlay-info">
+    <p id="ovName"></p>
+    <div class="overlay-btns">
+      <a id="ovDl" class="btn-save" href="" download="">💾 저장</a>
+      <button class="btn-close" onclick="document.getElementById('imgOverlay').classList.remove('active')">닫기</button>
+    </div>
+  </div>
+</div>
+
+<script>
+let DATA = null;
+
+// 드래그앤드롭
+const dz = document.getElementById('dropzone');
+document.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('dragging'); });
+document.addEventListener('dragleave', () => dz.classList.remove('dragging'));
+document.addEventListener('drop', e => { e.preventDefault(); dz.classList.remove('dragging'); if(e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]); });
+
+function handleFile(file) {
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      DATA = JSON.parse(reader.result);
+      if (!DATA.records) throw new Error();
+      renderViewer();
+    } catch { alert('올바른 백업 파일이 아닙니다.'); }
+  };
+  reader.readAsText(file);
+}
+
+function renderViewer() {
+  document.getElementById('dropzone').style.display = 'none';
+  document.getElementById('viewer').classList.add('active');
+
+  const r = DATA.records || [];
+  const p = DATA.photos || [];
+  const v = DATA.voiceClips || [];
+
+  document.getElementById('subtitle').textContent = `${new Date().toLocaleDateString('ko-KR')} 기준 · ${r.length}건`;
+  document.getElementById('stats').innerHTML = `<span>📋 ${r.length}건</span><span>📷 ${p.length}장</span><span>🎙 ${v.length}개</span>`;
+
+  // 사진 데이터 맵
+  const photoMap = {};
+  p.forEach(ph => { if(ph.data) photoMap[ph.id] = ph.data; });
+
+  // 날짜별 그룹
+  const grouped = {};
+  r.forEach(rec => {
+    const d = rec.date || 'unknown';
+    if (!grouped[d]) grouped[d] = [];
+    grouped[d].push(rec);
+  });
+
+  let html = '';
+  Object.keys(grouped).sort().reverse().forEach(date => {
+    html += `<div class="date-header">${date}</div>`;
+    grouped[date].forEach(rec => {
+      const photos = p.filter(ph => ph.recordId === rec.id);
+      const prodPhoto = photos.find(ph => ph.type==='product') || photos.find(ph => ph.type==='sign') || photos.find(ph => ph.type==='catalog');
+      const cardPhoto = photos.find(ph => ph.type==='card');
+      const prodSrc = prodPhoto && photoMap[prodPhoto.id] ? `data:image/jpeg;base64,${photoMap[prodPhoto.id]}` : '';
+      const cardSrc = cardPhoto && photoMap[cardPhoto.id] ? `data:image/jpeg;base64,${photoMap[cardPhoto.id]}` : '';
+      const hasOcr = photos.some(ph => ph.ocrStatus === 'done');
+      const tags = (rec.tags||'').split(',').filter(Boolean);
+
+      html += `<div class="record-card" data-id="${rec.id}" onclick="toggleDetail('${rec.id}')">
+        <div class="card-thumb">${prodSrc ? `<img src="${prodSrc}">` : '<div class="card-thumb-empty">📦</div>'}</div>
+        <div class="card-body">
+          <div class="card-title ${rec.company?'':'empty'}">${esc(rec.company)||'업체명 미입력'}</div>
+          ${rec.products ? `<div class="card-products">${esc(rec.products)}</div>` : ''}
+          <div class="card-meta">
+            ${rec.category ? `<span class="card-badge card-badge-cat">${esc(rec.category)}</span>` : ''}
+            ${rec.booth ? `<span class="card-badge card-badge-booth">📍${esc(rec.booth)}</span>` : ''}
+            ${hasOcr ? '<span class="card-badge card-badge-done">분석완료</span>' : ''}
+            <span class="card-time">${rec.time||''}</span>
+          </div>
+        </div>
+        <div class="card-biz">${cardSrc ? `<img src="${cardSrc}">` : '<div class="card-biz-empty">💳</div>'}</div>
+      </div>
+      <div class="detail-panel" id="detail-${rec.id}">
+        <button class="detail-close" onclick="event.stopPropagation();toggleDetail('${rec.id}')">닫기</button>
+        <h3 style="font-family:Manrope;font-size:18px;margin-bottom:12px;">${esc(rec.company)||'업체명 미입력'}</h3>
+        ${tags.length ? `<div class="detail-tags">${tags.map(t=>`<span class="detail-tag">${esc(t.trim())}</span>`).join('')}</div>` : ''}
+        ${photos.length ? `<div class="detail-photos">${photos.map(ph => {
+          const src = photoMap[ph.id] ? `data:image/jpeg;base64,${photoMap[ph.id]}` : '';
+          const fn = ph.filename || ph.id+'.jpg';
+          return src ? `<div class="detail-photo" onclick="event.stopPropagation();showImg('${src}','${esc(fn)}')">
+            <img src="${src}"><span class="detail-photo-label">${esc(fn)}</span>
+            <a class="detail-photo-dl" href="${src}" download="${esc(fn)}" onclick="event.stopPropagation()">💾</a>
+          </div>` : '';
+        }).join('')}</div>` : ''}
+        ${buildFields(rec)}
+      </div>`;
+    });
+  });
+
+  document.getElementById('cardList').innerHTML = html;
+}
+
+function buildFields(r) {
+  const fields = [
+    {l:'회사명',v:r.company},{l:'부스번호',v:r.booth},{l:'담당자',v:r.contact},
+    {l:'전화',v:r.phone,href:'tel:'+r.phone},{l:'이메일',v:r.email,href:'mailto:'+r.email},
+    {l:'위챗',v:r.wechat},{l:'웹사이트',v:r.website,href:r.website},
+    {l:'카탈로그',v:r.catalogUrl,href:r.catalogUrl},
+    {l:'주소',v:r.address},{l:'취급 제품',v:r.products},{l:'메모',v:r.memo},
+  ];
+  return fields.filter(f=>f.v).map(f => {
+    const val = f.href ? `<a href="${f.href.startsWith('http')?f.href:'https://'+f.href}" target="_blank">${esc(f.v)}</a>` : esc(f.v);
+    return `<div class="detail-field"><div class="detail-field-label">${f.l}</div><div class="detail-field-value">${val}</div></div>`;
+  }).join('');
+}
+
+function toggleDetail(id) {
+  const el = document.getElementById('detail-'+id);
+  el.classList.toggle('active');
+}
+
+function showImg(src, name) {
+  document.getElementById('ovImg').src = src;
+  document.getElementById('ovName').textContent = name;
+  const dl = document.getElementById('ovDl');
+  dl.href = src; dl.download = name;
+  document.getElementById('imgOverlay').classList.add('active');
+}
+
+function filterCards(q) {
+  const keywords = q.toLowerCase().split(/\s+/).filter(Boolean);
+  document.querySelectorAll('.record-card').forEach(card => {
+    const id = card.dataset.id;
+    const detail = document.getElementById('detail-'+id);
+    const text = (card.textContent + (detail?detail.textContent:'')).toLowerCase();
+    const show = keywords.length === 0 || keywords.every(kw => text.includes(kw));
+    card.style.display = show ? '' : 'none';
+    if (detail && !show) detail.classList.remove('active');
+  });
+}
+
+function downloadAllPhotos() {
+  const links = document.querySelectorAll('.detail-photo-dl');
+  if (!links.length) { alert('사진이 없습니다'); return; }
+  // 모든 상세 패널 열기
+  document.querySelectorAll('.detail-panel').forEach(p => p.classList.add('active'));
+  let i = 0;
+  const iv = setInterval(() => {
+    if (i >= links.length) { clearInterval(iv); alert(`${links.length}장 다운로드 완료!`); return; }
+    links[i].click(); i++;
+  }, 400);
+}
+
+function esc(s) { return (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/'/g,'&#39;'); }
+</script>
+</body>
+</html>

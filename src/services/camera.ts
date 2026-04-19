@@ -1,5 +1,5 @@
 import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
-import { IMAGE_QUALITY, IMAGE_MAX_WIDTH, type PhotoType } from '../utils/constants';
+import { IMAGE_QUALITY, IMAGE_MAX_WIDTH, PHOTO_TYPE_LABELS, type PhotoType } from '../utils/constants';
 import { generateId } from '../utils/id';
 
 interface CaptureResult {
@@ -32,20 +32,43 @@ export const takePhoto = async (_type: PhotoType): Promise<CaptureResult> => {
   };
 };
 
-/**
- * 사진 파일명 생성: 제품명_회사명(8자).jpg
- * 한글/영문/숫자만 유지, 특수문자 제거
- */
-export const buildPhotoFilename = (
-  products: string,
-  company: string,
-  photoId: string,
-): string => {
-  const clean = (s: string) => s.replace(/[^a-zA-Z0-9가-힣]/g, '').slice(0, 8);
-  const prodPart = clean(products);
-  const compPart = clean(company);
+const clean = (s: string) => s.replace(/[^a-zA-Z0-9가-힣\s]/g, '').trim().replace(/\s+/g, '').slice(0, 12);
 
-  if (prodPart && compPart) return `${prodPart}_${compPart}.jpg`;
-  if (compPart) return `${compPart}.jpg`;
-  return `${photoId}.jpg`;
+/**
+ * 앱 내 표시용 이름: 사진1, 사진2, 사진3...
+ */
+export const buildDisplayName = (type: PhotoType, index: number): string => {
+  const typeLabel = PHOTO_TYPE_LABELS[type] || '사진';
+  return `${typeLabel}${index}`;
+};
+
+/**
+ * 갤러리 저장용 파일명: 회사명_대표태그.jpg
+ */
+export const buildGalleryFilename = (
+  company: string,
+  tag: string,
+  index: number,
+): string => {
+  const compPart = clean(company);
+  const tagPart = clean(tag);
+
+  if (compPart && tagPart) return `${compPart}_${tagPart}_${index}.jpg`;
+  if (compPart) return `${compPart}_사진${index}.jpg`;
+  return `사진${index}.jpg`;
+};
+
+/**
+ * 명함 OCR 후 회사정보 기반 파일명
+ */
+export const buildCardFilename = (
+  company: string,
+  contact: string,
+): string => {
+  const compPart = clean(company);
+  const contactPart = clean(contact);
+
+  if (compPart && contactPart) return `${compPart}_${contactPart}_명함.jpg`;
+  if (compPart) return `${compPart}_명함.jpg`;
+  return '명함.jpg';
 };

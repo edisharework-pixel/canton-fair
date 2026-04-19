@@ -1,3 +1,5 @@
+import { useState } from 'react';
+
 interface StarRatingProps {
   value: number;
   onChange?: (rating: number) => void;
@@ -8,10 +10,14 @@ interface StarRatingProps {
 const StarRating = ({ value, onChange, readOnly = false, size = 'md' }: StarRatingProps) => {
   const starSize = size === 'sm' ? 'text-base' : 'text-2xl';
   const touchSize = size === 'sm' ? 'p-0.5' : 'p-2';
+  const [bouncingStar, setBouncingStar] = useState<number | null>(null);
 
   const handleTap = (rating: number) => {
     if (readOnly || !onChange) return;
-    onChange(rating === value ? 0 : rating);
+    const newValue = rating === value ? 0 : rating;
+    onChange(newValue);
+    setBouncingStar(rating);
+    setTimeout(() => setBouncingStar(null), 400);
   };
 
   return (
@@ -22,9 +28,13 @@ const StarRating = ({ value, onChange, readOnly = false, size = 'md' }: StarRati
           type="button"
           onClick={() => handleTap(star)}
           disabled={readOnly}
-          className={`${touchSize} ${starSize} ${readOnly ? 'cursor-default' : 'cursor-pointer active:scale-110'} transition-transform`}
+          className={`${touchSize} ${starSize} ${readOnly ? 'cursor-default' : 'cursor-pointer'} transition-transform ${
+            bouncingStar === star ? 'star-bounce' : ''
+          }`}
         >
-          {star <= value ? '★' : '☆'}
+          <span className={star <= value ? 'text-accent-gold-light' : 'text-text-muted/30'}>
+            {star <= value ? '★' : '☆'}
+          </span>
         </button>
       ))}
     </div>
